@@ -1146,14 +1146,14 @@ var RECIPES_SEED_ = [   // [заготовка, выход, ед., [[ингре�
   ['PROTEIN SYRNIKI (55 pcs)', 55, 'pcs', [['RED EGG', 12, 'pcs', '', 600, 'g'], ['COTTAGE CHEESE 4%', 3000, 'g', '', 3000, 'g'], ['PROTEIN', 400, 'g', '', 400, 'g'], ['COCONUT FLOUR', 300, 'g', '', 300, 'g']]],
   ['PUMPKIN SOUP prep', 2820, 'g', [['BUTTER UNSALTED', 50, 'g', '', 50, 'g'], ['HONEY', 40, 'g', '', 40, 'g'], ['WATER CLEO', 1600, 'g', '', 1600, 'g'], ['PUMPKIN', 1300, 'g', '', 1105, 'g'], ['SEA SALT', 2, 'g', '', 0, 'g'], ['WHITE SUGAR', 10, 'g', '', 0, 'g'], ['SUNFLOWER OIL', 25, 'g', '', 25, 'g']]],
   ['SALMON SALTED', 1022, 'g', [['SALMON SKIN', 1522, 'g', 'prep', 1022, 'g'], ['SEA SALT', 500, 'g', '', 0, 'g'], ['WHITE SUGAR', 500, 'g', '', 0, 'g']]],
-  ['SALMON SKIN', 1536, 'g', [['Salmon frozen', 1944.3, 'g', '', 1536, 'g']]],   // лосось, очищенный от костей, кожи и лишних частей, готов к маринаду
+  ['SALMON SKIN', 1536, 'g', [['SALMON', 1944.3, 'g', '', 1536, 'g']]],   // лосось, очищенный от костей, кожи и лишних частей, готов к маринаду
   ['PROTEIN SAUCE', 1075, 'g', [['YOGHURT', 500, 'g', '', 500, 'g'], ['COCONUT CREAM SUN KARA', 500, 'g', '', 500, 'g'], ['PROTEIN', 75, 'g', '', 75, 'g']]],
   ['EGG BOILED', 1, 'pcs', [['RED EGG', 1, 'pcs', '', 1, 'pcs']]],
   ['EGG POACHED', 1, 'pcs', [['RED EGG', 1, 'pcs', '', 1, 'pcs']]],
   ['Julienne chicken', 1, 'g', [['Chiken breast', 1, 'g', '', 1, 'g']]],
   ['No marinad chicken breast', 1, 'g', [['Chiken breast', 1, 'g', '', 1, 'g']]],
   ['Chicken Trimming', 1, 'g', [['CHICKEN', 1, 'g', '', 1, 'g']]],
-  ['Salmon steak', 1, 'g', [['Salmon frozen', 1, 'g', '', 1, 'g']]],
+  ['Salmon steak', 1, 'g', [['SALMON', 1, 'g', '', 1, 'g']]],
   ['Salmon slice', 1, 'g', [['SALMON SALTED', 1, 'g', 'prep', 1, 'g']]],
   ['Salmon cub', 1, 'g', [['SALMON SALTED', 1, 'g', 'prep', 1, 'g']]],
   ['Beef steak', 1, 'g', [['Beef Tenderloin', 1, 'g', '', 1, 'g']]],
@@ -2171,7 +2171,7 @@ var ITEMS = [
  ['Mango frozen','g',ING,55,3,3500,0,1300,0,0,0],['WATERMELON','g',ING,18,6,6000,0,3100,400,0,0],['Pumpkin','g',ING,20,5,4200,0,1500,150,0,0],
  ['Protein powder','g',ING,380,2,1800,0,320,0,0,0],['Classic Syrniki','pcs',ING,9000,3,40,0,22,1,0,0],['Keto Syrniki','pcs',ING,11000,3,28,0,14,0,0,0],
  ['Beef Tenderloin','g',ING,250,1.5,9000,0,3100,0,1,0],['BEEF FAT','g',ING,230,1.5,5500,0,0,0,1,0],['CHICKEN breast','g',ING,70,3,3200,0,900,0,0,0],
- ['Salmon frozen','g',ING,420,1,7500,5000,4300,0,1,0],['TUNA','g',ING,380,1,3800,0,1500,0,1,0],['TUNA CANNES','pcs',ING,20000,2,24,0,6,0,0,0],
+ ['TUNA','g',ING,380,1,3800,0,1500,0,1,0],['TUNA CANNES','pcs',ING,20000,2,24,0,6,0,0,0],
  ['Butter unsalted','g',ING,150,2,3500,0,520,0,0,0],['Coconut oil','g',ING,90,2,4200,0,310,0,0,0],['Sourdough bread','g',ING,40,3,6000,4000,5100,200,0,0],
  ['Multigrain bread','g',ING,45,3,4400,0,2300,0,0,0],['Chocolate sauce','g',ING,70,3,2800,0,380,0,0,0],['Strawberry jam','g',ING,65,3,3300,0,560,0,0,0],
  ['BROCCOLI FROZEN','g',ING],['CARROT','g',ING],['Cheese slices (1kg)','pcs',ING],
@@ -2186,8 +2186,8 @@ var ITEMS = [
 // Порядок обхода кухни: группы идут сверху вниз так, как повар ходит по помещению. Позиции, которых здесь нет, попадают в «Other».
 // Поправьте названия под вашу кухню (названия те же, что в ITEMS выше).
 var PLACES = [
- ['Fridge / Kulkas', ['BUTTER UNSALTED','Cheese slices (1kg)','COTTAGE CHEESE 4%','MAYONNAISE','MOZARELLA CHEESE','PARMESAN CHEESE GRANA PADANO','RED EGG','SALMON']],
- ['Freezer / Freezer', ['BEEF FAT','Beef Tenderloin','BROCCOLI FROZEN','CHICKEN breast','CLASSIC SYRNIKI','GREEN PEA FROZEN','KETO SYRNIKI','MANGO FROZEN','MULTIGRAIN BREAD','SALMON FROZEN','SOURDOUGH BREAD','TUNA']],
+ ['Fridge / Kulkas', ['BUTTER UNSALTED','Cheese slices (1kg)','COTTAGE CHEESE 4%','MAYONNAISE','MOZARELLA CHEESE','PARMESAN CHEESE GRANA PADANO','RED EGG']],
+ ['Freezer / Freezer', ['BEEF FAT','Beef Tenderloin','BROCCOLI FROZEN','CHICKEN breast','CLASSIC SYRNIKI','GREEN PEA FROZEN','KETO SYRNIKI','MANGO FROZEN','MULTIGRAIN BREAD','SALMON','SOURDOUGH BREAD','TUNA']],
  ['Fruit & vegetables / Sayur & buah', ['AVOCADO','BABY POTATO','CARROT','CUCUMBER','LEMON','MANGO FRESH','POMELO','POTATO','PUMPKIN','RED CABBAGE','ROMAINE','WATERMELON']],
  ['Sauces / Saus', ['CHOCOLATE SAUCE','HONEY','KEWPIE CESAR SAUCE (L)','KEWPIE SESAME ROASTED SAUCE (L)','STRAWBERRY JAM']],
  ['Dry store / Gudang kering', ['CHICKPEA CANNED','COCONUT CREAM SUN KARA','COCONUT FLOUR','COCONUT OIL','COCONUT POWDER SANTAN','DOUBLE ZERO GF FLOUR','GARLIC POWDER','HONEYCOMB','KECAP MANIS (SWEET SOY SAUCE)','OATMEAL (ROLLED OATS)','PROTEIN POWDER','SEA SALT','SUNFLOWER OIL','TUNA CANNES','WHITE SUGAR']]
@@ -2203,7 +2203,7 @@ var DAY = 24, DEFROST_H = 48;   // DEFROST_H — срок размороженн
 function PB(name, unit, ch, fr, noRecipe) { return [name, 'prep', unit, ch * DAY, fr * DAY, '', noRecipe ? 1 : 0]; }
 /* [название, вид (thaw = разморозка сырья | prep = заготовка), ед., часы Done / In Stock, часы Frozen (0 = заморозки нет), название в POS (пусто = то же), 1 = рецепта пока нет] */
 var BATCH_ITEMS = [
- ['Beef Tenderloin', 'thaw', 'g', 48, 0, ''], ['BEEF FAT', 'thaw', 'g', 48, 0, ''], ['CHICKEN', 'thaw', 'g', 48, 0, 'CHICKEN breast'], ['Salmon frozen', 'thaw', 'g', 24, 0, ''], ['TUNA', 'thaw', 'g', 24, 0, ''],
+ ['Beef Tenderloin', 'thaw', 'g', 48, 0, ''], ['BEEF FAT', 'thaw', 'g', 48, 0, ''], ['CHICKEN', 'thaw', 'g', 48, 0, 'CHICKEN breast'], ['SALMON', 'thaw', 'g', 24, 0, ''], ['TUNA', 'thaw', 'g', 24, 0, ''],
  PB('BEYOND MILK', 'g', 5, 0), PB('BUCKWHEAT STEAMED (prep)', 'g', 5, 0), PB('CREPES MIX', 'g', 2, 0), PB('HUMMUS SOUCE', 'g', 3, 0), PB('JAPONICA RICE', 'g', 5, 0),
  PB('MARINADE FOR CHICKEN BREST', 'g', 3, 0), PB('MINCED FOR BEEF BURGER (with fat)', 'g', 5, 90), PB('MINCED FOR BEEF CUTLET', 'g', 5, 90), PB('MINCED FOR CHICKEN CUTLET', 'g', 5, 90),
  PB('MUSHE POTATE', 'g', 3, 0), PB('PROTEIN SYRNIKI (55 pcs)', 'pcs', 2, 90), PB('PUMPKIN SOUP prep', 'g', 3, 0), PB('SALMON SALTED', 'g', 5, 0),
@@ -2501,7 +2501,7 @@ function demoInit() {
       if (kind === 'prep') { var rc = (DEMO.get({ action: 'recipes', token: '1111' }).recipes || []).filter(function (x) { return String(x.prep).toLowerCase() === String(item).toLowerCase(); })[0], sk = (extra && extra.skew) || 1; if (rc && rc.lines.length) o.inputs = rc.lines.map(function (l) { return { i: l.ing, g: Math.round(l.gross * qty / rc.out * sk * 10) / 10 || 1 }; }); }
       for (var k in extra) if (k !== 'skew') o[k] = extra[k]; DEMO.post(o);
     };
-    mk('thaw', 'Salmon frozen', 'g', 2000, 24, 2); mk('prep', 'Salmon steak', 'g', 3000, 120, 20, { by: 'Riski' }); mk('thaw', 'Salmon frozen', 'g', 1500, 24, 14);
+    mk('thaw', 'SALMON', 'g', 2000, 24, 2); mk('prep', 'Salmon steak', 'g', 3000, 120, 20, { by: 'Riski' }); mk('thaw', 'SALMON', 'g', 1500, 24, 14);
     mk('prep', 'MARINADE FOR CHICKEN BREST', 'g', 2500, 72, 22, { by: 'Ferry', skew: 1.07 }); mk('prep', 'Salmon steak', 'g', 2000, 120, 3, { source: 'D1' });
     mk('prep', 'CREPES MIX', 'g', 3310, 48, 10); mk('prep', 'Salmon cub', 'g', 1200, 24, 19, { by: 'Dimas' });   // срок ещё идёт, но осталось ~5 ч: на завтра не оставить, можно «Extend to 10:00» mk('prep', 'MINCED FOR BEEF CUTLET', 'g', 3000, 2160, 20, { storage: 'frozen', by: 'Ferry' });
     DEMO.state.sheets.Batches.data.forEach(function (r) { if (r[0] === 'P2') { var e = new Date(Date.now() - 30 * 3600000).toISOString(); r[7] = e; r[8] = e; } });   // в демо одна партия просрочена ещё в прошлую смену: только Waste/Used up
