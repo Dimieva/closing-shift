@@ -2170,6 +2170,9 @@ function fail_(err) { return out_({ ok: false, error: err && err.userError ? err
 function out_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
 var TIMEZONE_ = 'Asia/Makassar';   // часовой пояс кафе (Бали, WITA, UTC+8). От него зависят «смена до 05:00 относится ко вчера» и «продлить до 10:00». Для другого города впишите свой, например 'Asia/Bangkok'
 function tz_() { return TIMEZONE_ || Session.getScriptTimeZone() || 'Asia/Bangkok'; }
+// Часовой пояс самой таблицы (Файл → Настройки → Часовой пояс). Запустить вручную один раз: функция setIndonesiaTimeZone.
+// От него зависит, как Google показывает даты и время в ячейках; сами записи скрипта и так идут по TIMEZONE_.
+function setIndonesiaTimeZone() { var ss = ss_(); ss.setSpreadsheetTimeZone(tz_()); Logger.log('Часовой пояс таблицы: ' + ss.getSpreadsheetTimeZone() + '; скрипт считает по: ' + tz_()); }
 function now_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd HH:mm:ss'); }
 function today_() { return Utilities.formatDate(new Date(), tz_(), 'yyyy-MM-dd'); }
 function addDays_(iso, n) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
@@ -2285,10 +2288,16 @@ function moneySigned(n) { return Math.round(n) === 0 ? '0' : (n > 0 ? '+' : '−
 function norm(s) { return String(s === null || s === undefined ? '' : s).toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ').trim(); }
 function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
 function ss(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { return null; } }
-function iso(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
-function isoOff(n) { var d = new Date(); d.setDate(d.getDate() + n); return iso(d); }
+// ---- время кафе: всегда индонезийское (WITA, Бали), каким бы ни был часовой пояс телефона или компьютера ----
+var TZ_NAME = 'Asia/Makassar';   // должен совпадать с TIMEZONE_ в скрипте Google. Другой пояс Индонезии: Asia/Jakarta (WIB, UTC+7) или Asia/Jayapura (WIT, UTC+9)
+var TZ_FMT = new Intl.DateTimeFormat('en-GB', { timeZone: TZ_NAME, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+function tzOff(ms) { var o = {}; TZ_FMT.formatToParts(new Date(ms)).forEach(function (p) { o[p.type] = p.value; }); return Date.UTC(+o.year, +o.month - 1, +o.day, +o.hour % 24, +o.minute, +o.second) - Math.floor(ms / 1000) * 1000; }
+function zd(ms) { return new Date(ms + tzOff(ms)); }   // «настенные» часы кафе: читать только через getUTC…
+function parseLocalZ(s) { var m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(s || '')); if (!m) return Date.parse(s); var g = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]); return g - tzOff(g); }   // значение поля datetime-local — это время кафе
+function iso(d) { var z = zd(d.getTime()); return z.getUTCFullYear() + '-' + ('0' + (z.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + z.getUTCDate()).slice(-2); }
+function isoOff(n) { return iso(new Date(Date.now() + n * 86400000)); }
 function dmy(s) { var p = String(s).split('-'); return p.length === 3 ? p[2] + '.' + p[1] : s; }
-function hhmm() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+function hhmm() { var d = zd(Date.now()); return ('0' + d.getUTCHours()).slice(-2) + ':' + ('0' + d.getUTCMinutes()).slice(-2); }
 
 /* Расчёт — то же правило, что и в Code.gs (calcRow_): Final POS (ожидается) = колонка Final balance из отчёта POS (нет её — начало POS + приход − расход − списания); факт = сырьё + заготовки в пересчёте на сырьё;
    разница = расхождение на начало (факт прошлой смены − начало POS) + расхождение за смену. Без начала POS считаем от факта прошлой смены. */
@@ -2529,7 +2538,7 @@ function demoInit() {
   if (!window.createGas) new Function($('gs-mock').textContent)();
   var st = null; try { st = JSON.parse(ls('demo_gs') || 'null'); } catch (e) { st = null; }
   if (st && !(st.props && !st.props.KITCHEN_TOKEN && st.props.MANAGER_PIN === DEMO_PIN && st.props.PIN_LOCK !== '1' && st.props.DEMO_V === '6')) st = null;
-  DEMO = window.createGas($('gs-src').textContent, { tz: (Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'), autoConvert: false, state: st || undefined });
+  DEMO = window.createGas($('gs-src').textContent, { tz: TZ_NAME, autoConvert: false, state: st || undefined });
   if (!st) {
     DEMO.gas.setup(); DEMO.state.props.DEMO_V = '6'; DEMO.state.props.MANAGER_PIN = DEMO_PIN;
     DEMO.state.sheets.Staff.data = [['name', 'pin', 'active', 'created']].concat(Object.keys(DEMO_COOKS).map(function (n) { return [n, DEMO_COOKS[n], 1, '']; }));   // демо: у каждого повара свой PIN (1111, 2222, 3333)
@@ -2871,7 +2880,7 @@ function loadResults() {
   });
 }
 function initDates() {
-  var h = new Date().getHours(), opts = [isoOff(0), isoOff(-1), isoOff(-2)];
+  var h = zd(Date.now()).getUTCHours(), opts = [isoOff(0), isoOff(-1), isoOff(-2)];
   $('dateSel').innerHTML = opts.map(function (d, i) { return '<option value="' + d + '">' + dmy(d) + (i === 0 ? ' · today / hari ini' : i === 1 ? ' · yesterday / kemarin' : '') + '</option>'; }).join('');
   S.date = h < 5 ? opts[1] : opts[0]; $('dateSel').value = S.date;
 }
@@ -2880,7 +2889,7 @@ function initDates() {
 var B = { filter: 'all', formOpen: false, f: { kind: 'prep', item: '', qty: '', packs: '1', start: '', note: '', storage: 'chilled', source: '', photo: '', inp: {} }, frozenClose: 48, clockSel: '', clkMin: '', act: null, open: {}, bcOpen: {}, loaded: false, active: [], recent: [], shelf: [], skew: 0, carryMin: 8, msg: '', msgBad: false, created: null, busy: false, lastLoad: 0, nextD: '', nextP: '' };
 function nowMs() { return Date.now() + B.skew; }
 function pad2(n) { return ('0' + n).slice(-2); }
-function fmtDT(iso) { var d = new Date(iso); return pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function fmtDT(iso) { var d = zd(new Date(iso).getTime()); return pad2(d.getUTCDate()) + '.' + pad2(d.getUTCMonth() + 1) + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()); }
 function fmtSpan(ms) { var id = curLang() === 'id', U = id ? ['hr', 'j', 'mnt'] : ['d', 'h', 'min'], m = Math.round(Math.abs(ms) / 60000), h = Math.floor(m / 60); if (h >= 48) return Math.floor(h / 24) + ' ' + U[0] + ' ' + (h % 24) + ' ' + U[1]; return h >= 1 ? h + ' ' + U[1] + ' ' + (m % 60) + ' ' + U[2] : m + ' ' + U[2]; }
 function soonH() { return B.carryMin > 0 ? B.carryMin : 8; }   // «скоро»: меньше стольких часов (то же число, после которого заготовку нельзя переносить на завтра)
 function bInfo(b) { var ms = Date.parse(b.expires_at) - nowMs(); return { ms: ms, cls: ms <= 0 ? 'exp' : ms <= soonH() * 3600000 ? 'soon' : ms <= 24 * 3600000 ? 'today' : 'ok' }; }
@@ -2894,7 +2903,7 @@ function shelfFor(kind, item, storage) {
   var d = bItem(kind, item); return d ? (storage === 'frozen' ? d[4] : d[3]) || 24 : (kind === 'thaw' ? DEFROST_H : 24);
 }
 function closeNeeded(b) { return true; }   // повар проверяет ВСЕ заготовки, в том числе лежащие в морозилке и холодильнике с хорошим сроком
-function localInputValue(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + 'T' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function localInputValue(d) { var z = zd(d.getTime()); return z.getUTCFullYear() + '-' + pad2(z.getUTCMonth() + 1) + '-' + pad2(z.getUTCDate()) + 'T' + pad2(z.getUTCHours()) + ':' + pad2(z.getUTCMinutes()); }
 function loadBatches() {
   return apiGet({ action: 'batches', token: token(), date: S.date }).then(function (r) {
     if (r && (r.error === 'forbidden' || r.error === 'pin_locked') && !CFG.KITCHEN_TOKEN) { ls('ck_token', null); showGate(gateErr(r)); return; }
@@ -3003,7 +3012,7 @@ function bPacksHtml(unit) {
     + '<span class="packsum" id="bPackSum">' + esc(n > 1 && q ? packText(q, n, unit) : '') + '</span></div>';
 }
 function bStickerHtml() {
-  var f = B.f, st = Date.parse(f.start), hrs = bFormHours(), ex = isNaN(st) || !hrs ? '' : fmtDT(st + hrs * 3600000), nx = bNext();
+  var f = B.f, st = parseLocalZ(f.start), hrs = bFormHours(), ex = isNaN(st) || !hrs ? '' : fmtDT(st + hrs * 3600000), nx = bNext();
   return '<div class="codebox"><div class="lab bi"><span>Print the label (or write this on a sticker), stick it on, then photograph the food on the scales with the label in frame.</span><span lang="id">Cetak label (atau tulis di stiker), tempel, lalu foto makanan di timbangan dengan label terlihat.</span></div>'
     + '<div class="lbl"><div class="lblno">№ prep / No. olahan <b>' + esc(nx || '…') + '</b></div><div class="lblname">' + (f.item ? esc(f.item) : '—') + '</div>'
     + '<div class="lines"><div><span>Date prep / Tgl dibuat</span><b>' + (isNaN(st) ? '—' : fmtDT(st)) + '</b></div><div><span>Date exp / Tgl kedaluwarsa</span><b>' + (ex || '—') + '</b></div><div><span>Storage / Simpan</span><b>' + (f.kind === 'prep' && f.storage === 'frozen' ? 'Frozen' : 'Chiller') + '</b></div><div><span>Cook / Koki</span><b>' + (S.name ? esc(S.name) : '—') + '</b></div>' + (f.source ? '<div><span>From / Dari</span><b>№ ' + esc(f.source) + '</b></div>' : '') + '</div></div>'
@@ -3161,7 +3170,7 @@ function updateBNext() {
 function updateBPrev() {
   var el = $('bPrev'); if (!el) return; var f = B.f; updateBNext();
   if (!f.item) { el.textContent = ''; } else {
-    var hrs = bFormHours(), st = Date.parse(f.start), d = hrs % 24 === 0 ? (hrs / 24) + ' d' : hrs + ' h';
+    var hrs = bFormHours(), st = parseLocalZ(f.start), d = hrs % 24 === 0 ? (hrs / 24) + ' d' : hrs + ' h';
     el.textContent = 'Shelf life / Masa simpan: ' + d + (f.storage === 'frozen' ? ' (frozen / beku)' : '') + (isNaN(st) ? '' : ' → expires / kedaluwarsa ' + fmtDT(st + hrs * 3600000));
   }
   var ps = $('bPackSum'); if (ps) { var sel0 = bItem(f.kind, f.item), sb0 = bSrcBatch(), u0 = sb0 ? sb0.unit : sel0 ? sel0[2] : '', n0 = packCount(f.packs), q0 = numOrNull(clean(f.qty || '')); ps.textContent = n0 > 1 && q0 ? packText(q0, n0, u0) : ''; }
@@ -3188,7 +3197,7 @@ function doBatchCreate() {
   if (sb && qty > sb.qty_remaining + 0.0005) { B.msg = errText('qty_exceeds', true); B.msgBad = true; renderBatches(); return; }
   if (!f.photo) { B.msg = errText('photo_required:new', true); B.msgBad = true; renderBatches(); return; }
   if (!bNext()) { B.msg = 'Preps are not loaded yet, check the connection. / Data olahan belum dimuat.'; B.msgBad = true; renderBatches(); loadBatches(); return; }
-  var st = Date.parse(f.start), storage = f.kind === 'prep' && f.storage === 'frozen' ? 'frozen' : 'chilled';
+  var st = parseLocalZ(f.start), storage = f.kind === 'prep' && f.storage === 'frozen' ? 'frozen' : 'chilled';
   var body = { action: 'batch_create', token: token(), by: name, kind: f.kind, item: it[0], unit: it[2], qty: qty, packs: packCount(f.packs), defaultHours: storage === 'frozen' ? it[4] : it[3], note: f.note, storage: storage, source: f.source || '', photo: f.photo, expectId: bNext(), posName: it[5] };
   if (inputs) body.inputs = inputs;
   if (!isNaN(st) && Math.abs(st - Date.now()) > 120000) body.startedAt = new Date(st).toISOString();
@@ -3334,6 +3343,7 @@ function photoErrText(file) {
 function onPhotoPick(e) {
   var inp = e.target; if (!inp.dataset || !inp.dataset.phfile) return;
   var key = inp.dataset.phfile, file = inp.files && inp.files[0]; if (!file) return;
+  try { inp.value = ''; } catch (e) { /* поле очищаем, чтобы тот же файл можно было выбрать снова: иначе браузер не пришлёт change и ошибка «Sticker changed» не снимется */ }
   var name = (S.name || '').trim();
   if (!name) { PHX[key] = { err: 'Enter your name first. / Isi nama dulu.' }; phRefresh(key); return; }
   if (PHX[key] && PHX[key].busy) return;
@@ -3544,10 +3554,10 @@ function onRecipesInput(e) {
 }
 
 /* ============================== ЧАСЫ-КРУГ: время и заготовки со сроком, который заканчивается ============================== */
-function clkAng(ms) { var d = new Date(ms); return ((d.getHours() % 12) + d.getMinutes() / 60 + d.getSeconds() / 3600) / 12 * 360; }   // 12-часовой циферблат, 0° = 12 часов, по часовой
+function clkAng(ms) { var d = zd(ms); return ((d.getUTCHours() % 12) + d.getUTCMinutes() / 60 + d.getUTCSeconds() / 3600) / 12 * 360; }   // 12-часовой циферблат, 0° = 12 часов, по часовой
 function clkXY(deg, r) { var a = (deg - 90) * Math.PI / 180; return [150 + r * Math.cos(a), 150 + r * Math.sin(a)]; }
 function clkDue() { return B.active.filter(function (b) { return bInfo(b).cls === 'exp' || bInfo(b).cls === 'soon'; }).sort(function (a, b) { return Date.parse(a.expires_at) - Date.parse(b.expires_at); }); }
-function clkTimeText() { var d = new Date(nowMs()); return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function clkTimeText() { var d = zd(nowMs()); return pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()); }
 var ARC = [['prep', 'pot', 'Prepared / Olahan', -44, -17], ['thaw', 'drop', 'Defrosted / Dicairkan', -14, 14], ['frozen', 'snow', 'Frozen / Beku', 17, 44]], ARC_R1 = 164, ARC_R2 = 202;
 function polar(r, deg) { var a = deg * Math.PI / 180; return [150 + r * Math.cos(a), 150 + r * Math.sin(a)]; }
 function arcPath(r1, r2, a1, a2) { var p1 = polar(r2, a1), p2 = polar(r2, a2), p3 = polar(r1, a2), p4 = polar(r1, a1); return 'M' + p1[0].toFixed(1) + ' ' + p1[1].toFixed(1) + 'A' + r2 + ' ' + r2 + ' 0 0 1 ' + p2[0].toFixed(1) + ' ' + p2[1].toFixed(1) + 'L' + p3[0].toFixed(1) + ' ' + p3[1].toFixed(1) + 'A' + r1 + ' ' + r1 + ' 0 0 0 ' + p4[0].toFixed(1) + ' ' + p4[1].toFixed(1) + 'Z'; }
@@ -3582,7 +3592,7 @@ function clkInfoHtml() {
 function renderClock() {
   var box = $('clockBox'); if (!box) return;
   var due = clkDue(), n = due.filter(function (b) { return bInfo(b).cls === 'soon'; }).length, e = due.length - n, d = new Date(nowMs());
-  box.innerHTML = clkSvg(due) + arcBtns() + '<div class="clkc"><small>Time / Waktu</small><div class="clkt" id="clkTime">' + clkTimeText() + '</div><div class="clkd">' + d.toLocaleDateString({ id: 'id-ID', ru: 'ru-RU' }[curLang()] || 'en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + '</div></div>';
+  box.innerHTML = clkSvg(due) + arcBtns() + '<div class="clkc"><small>Time / Waktu</small><div class="clkt" id="clkTime">' + clkTimeText() + '</div><div class="clkd">' + d.toLocaleDateString({ id: 'id-ID', ru: 'ru-RU' }[curLang()] || 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ_NAME }) + '</div></div>';
   B.clkMin = clkTimeText();
   $('clockLg').innerHTML = !B.loaded ? '' : due.length
     ? (e ? '<span class="lg"><i class="exp"></i>Expired / Kedaluwarsa: ' + e + '</span>' : '') + (n ? '<span class="lg"><i></i>Under ' + soonH() + ' h / Kurang ' + soonH() + ' jam: ' + n + '</span>' : '') + '<span class="lg">Tap a dot / Ketuk titik</span>'
@@ -3622,7 +3632,7 @@ function lblHtml(d) {
   return h + '</div>';
 }
 function lblDataNew() {
-  var f = B.f, st = Date.parse(f.start), hrs = bFormHours(), sb = bSrcBatch(), sel = bItem(f.kind, f.item), unit = sb ? sb.unit : sel ? sel[2] : '', q = numOrNull(clean(f.qty || ''));
+  var f = B.f, st = parseLocalZ(f.start), hrs = bFormHours(), sb = bSrcBatch(), sel = bItem(f.kind, f.item), unit = sb ? sb.unit : sel ? sel[2] : '', q = numOrNull(clean(f.qty || ''));
   return { no: bNext(), kind: lblKind(f.kind, f.storage), item: f.item, qty: q ? fmtN(q) + ' ' + unit : '', total: q || 0, unit: unit, packs: packCount(f.packs), made: isNaN(st) ? '' : fmtDT(st), exp: isNaN(st) || !hrs ? '' : fmtDT(st + hrs * 3600000), cook: S.name || '', src: f.source, store: lblStore(f.kind, f.storage) };
 }
 function lblDataBatch(b) {
