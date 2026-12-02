@@ -2191,6 +2191,7 @@ function batchSpoiledMap_(date) {
 // проверка решений по партиям (ничего не пишет)
 function planBatchClose_(date, list) {
   var ref = pastRef_(date), now = ref || new Date(), decisions = {}, later = ref ? laterClosed_(date) : {};
+  var minMs = ref ? 0 : CARRY_MIN_HOURS_ * 3600000;   // в прошедшем дне правило «не меньше 8 ч срока» не применяется: достаточно, чтобы к концу той смены срок не вышел
   (Array.isArray(list) ? list : []).forEach(function (x) { decisions[str_(x && x.id, 30)] = x; });
   var prior = latestClose_(date), plan = [];
   rows_('batches').forEach(function (bt) {
@@ -2224,17 +2225,17 @@ function planBatchClose_(date, list) {
     var kept = 0, kdec = '';   // при «Списании» часть можно оставить: counted = списано, kept = хранится дальше
     if (dec === 'spoil') { var kv = numOrBlank_(d.kept); if (kv !== '' && kv < 0) throw user_('batch_count_required:' + bt.id); kept = kv === '' ? 0 : kv; }
     var wasExt = !!(p && (p.decision === 'extend' || p.kept_dec === 'extend')), baseExp = ((wasExt || rec) && bt.orig_expires_at) ? bt.orig_expires_at : bt.expires_at, extTo = null;   // при повторной отправке считаем от прежнего срока, а не от уже продлённого
-    var kdec0 = dec === 'spoil' && kept > 0 ? (new Date(baseExp).getTime() - now.getTime() >= CARRY_MIN_HOURS_ * 3600000 ? 'carry' : 'extend') : '';   // оставленная часть по тем же правилам, что и обычный перенос / продление
+    var kdec0 = dec === 'spoil' && kept > 0 ? (new Date(baseExp).getTime() - now.getTime() >= minMs ? 'carry' : 'extend') : '';   // оставленная часть по тем же правилам, что и обычный перенос / продление
     if (dec === 'carry' || kdec0 === 'carry') {
       if (!((dec === 'carry' ? counted : kept) > 0)) throw user_('batch_carry_empty:' + bt.id);
-      if (new Date(baseExp).getTime() - now.getTime() < CARRY_MIN_HOURS_ * 3600000) throw user_('batch_cannot_carry:' + bt.id);
+      if (new Date(baseExp).getTime() - now.getTime() < minMs) throw user_('batch_cannot_carry:' + bt.id);
     }
     if (dec === 'extend' || kdec0 === 'extend') {
       if (!((dec === 'extend' ? counted : kept) > 0)) throw user_('batch_carry_empty:' + bt.id);
       if (bt.orig_expires_at && !wasExt && !rec) throw user_('batch_already_extended:' + bt.id);   // продление только один раз
       extTo = extendTo_(now);
       if (decisions[bt.id]) {   // прежнее сохранённое решение при повторной отправке по времени не перепроверяется
-        if (new Date(baseExp).getTime() - now.getTime() >= CARRY_MIN_HOURS_ * 3600000) throw user_('batch_extend_not_needed:' + bt.id);   // срока хватает, обычный перенос
+        if (new Date(baseExp).getTime() - now.getTime() >= minMs) throw user_('batch_extend_not_needed:' + bt.id);   // срока хватает, обычный перенос
         if (new Date(baseExp).getTime() < shiftStart_(now).getTime()) throw user_('batch_expired:' + bt.id);   // срок вышел до начала текущей смены: продлевать нельзя
         if (extTo.getTime() <= new Date(baseExp).getTime() || extTo.getTime() <= now.getTime()) throw user_('batch_extend_useless:' + bt.id);
       }
@@ -3861,10 +3862,11 @@ function mergeClosed(list) {
 }
 function bcInfo(id) { return B.active.filter(function (b) { return b.id === id; })[0] || S.bk[id] || null; }
 function decMs() { return B.ref ? Date.parse(B.ref) : nowMs(); }   // при исправлении прошедшего дня сроки считаются на конец той смены
-function canCarry(b) { return Date.parse(b.expires_at) - decMs() >= B.carryMin * 3600000; }
+function carryMs() { return B.ref ? 0 : B.carryMin * 3600000; }   // в прошедшем дне порог по часам не нужен
+function canCarry(b) { return Date.parse(b.expires_at) - decMs() >= carryMs(); }
 // заготовка, которую нельзя оставить на завтра (меньше carryMin часов срока): повар может продлить срок до 10:00 следующего дня, если она в порядке (один раз)
 function extBase(b, id) { var d = S.bc[id]; return (b.orig_expires_at && d && d.decision === 'extend') ? Date.parse(b.orig_expires_at) : Date.parse(b.expires_at); }   // у уже продлённой сегодня считаем от прежнего срока
-function isUrgent(id) { var b = bcInfo(id), d = S.bc[id]; if (!b) return false; if (d && d.prior && d.decision === 'carry') return false; return extBase(b, id) - decMs() < B.carryMin * 3600000; }
+function isUrgent(id) { var b = bcInfo(id), d = S.bc[id]; if (!b) return false; if (d && d.prior && d.decision === 'carry') return false; return extBase(b, id) - decMs() < carryMs(); }
 function extWhy(b, id) {
   var d = S.bc[id], base = extBase(b, id);
   if (b.orig_expires_at && !(d && d.decision === 'extend')) return 'Already extended once. / Sudah pernah diperpanjang.';
