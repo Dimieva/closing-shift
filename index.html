@@ -1343,7 +1343,7 @@ function equiv_(rm, key, qty, depth, acc) {
 function prepStockRows_(date, version, plan) {
   var rm = recipesMap_(), pm = posMap_(), planned = {}, list = [], rows = [];
   plan.forEach(function (c) { planned[c.b.id] = true; if (c.dec === 'carry' || c.dec === 'extend') list.push({ b: c.b, qty: c.counted, source: 'counted' }); else if (c.dec === 'spoil' && c.kept > 0) list.push({ b: c.b, qty: c.kept, source: 'counted' }); });
-  rows_('batches').forEach(function (bt) { if (bt.status === 'active' && !planned[bt.id]) list.push({ b: bt, qty: Number(bt.qty_remaining) || 0, source: 'system' }); });
+  if (!pastRef_(date)) rows_('batches').forEach(function (bt) { if (bt.status === 'active' && !planned[bt.id]) list.push({ b: bt, qty: Number(bt.qty_remaining) || 0, source: 'system' }); });   // в прошлом дне партии, созданные позже, не учитываются
   list.forEach(function (x) {
     var bt = x.b, key = posKey_(pm, bt.item), acc = {};
     if (!(x.qty > 0)) return;
@@ -1694,27 +1694,42 @@ function extendTo_(now) {
 }
 // начало текущей смены: 05:00 (CUTOFF_HOUR_) смены, к которой относится текущий момент. Заготовку, у которой срок вышел в ТЕКУЩУЮ смену, можно продлить; вышедшую в прошлые смены - нельзя.
 function shiftStart_(now) { return localToDate_(shiftDate_(now || new Date()), CUTOFF_HOUR_); }
+// исправление отчёта за ПРОШЕДШИЙ день: сроки и перенос считаются на конец той смены (за минуту до 05:00 следующего дня), а не на «сейчас»; для текущего дня возвращает null
+function pastRef_(date) {
+  if (!date || !DATE_RE_.test(date) || date >= shiftDate_(new Date())) return null;
+  var p = date.split('-'), n = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + 1, 12)).toISOString().slice(0, 10);
+  return new Date(localToDate_(n, CUTOFF_HOUR_).getTime() - 60000);
+}
+// партии, по которым уже есть решения за более поздние дни: их решение за исправляемый день менять нельзя (позднейшие дни от него зависят)
+function laterClosed_(date) { var m = {}; rows_('bclose').forEach(function (r) { if (dstr_(r.date) > date) m[r.batch_id] = true; }); return m; }
+function createdAfter_(bt, ref) { return !!(ref && bt.created_at && new Date(bt.created_at).getTime() > ref.getTime() + 60000); }
 function localStr_(d) { return Utilities.formatDate(d, tz_(), 'yyyy-MM-dd HH:mm'); }
 function pubBatch_(b) {
   var yv = pubYield_(b); return { yield_pct: yv.yield_pct, norm_pct: yv.norm_pct, inputs: yv.inputs, packs: Number(b.packs) || 1, packs_left: (b.packs_left === '' || b.packs_left === undefined || b.packs_left === null) ? null : Number(b.packs_left), photo: !!b.photo, storage: b.storage || 'chilled', source: b.source || '', id: b.id, kind: b.kind, item: b.item, unit: b.unit, qty_initial: Number(b.qty_initial) || 0, qty_remaining: Number(b.qty_remaining) || 0, produced_at: b.produced_at, expires_at: b.expires_at, orig_expires_at: b.orig_expires_at || '', shelf_hours: Number(b.shelf_hours) || 0, created_by: b.created_by, note: b.note };
 }
 function batchesPublic_(date) {
   var all = rows_('batches'), weekAgo = new Date(Date.now() - 7 * 86400000).toISOString();
-  var active = all.filter(function (b) { return b.status === 'active'; }).sort(function (a, b) { return a.expires_at < b.expires_at ? -1 : 1; });
+  var ref = pastRef_(date), base = ref || new Date(), later = ref ? laterClosed_(date) : {}, prior = ref ? latestClose_(date) : {};
+  var active = all.filter(function (b) { return b.status === 'active' && !(ref && !prior[b.id] && createdAfter_(b, ref)); }).sort(function (a, b) { return a.expires_at < b.expires_at ? -1 : 1; });
   var evs_ = rows_('events'), bcl_ = rows_('bclose');
   var recent = all.filter(function (b) { return b.status !== 'active' && b.status !== 'deleted' && String(b.closed_at) >= weekAgo; }).sort(function (a, b) { return a.closed_at < b.closed_at ? 1 : -1; }).slice(0, 40)
     .map(function (b) { return { id: b.id, kind: b.kind, item: b.item, unit: b.unit, qty_initial: Number(b.qty_initial) || 0, status: b.status, closed_at: b.closed_at, close_reason: b.close_reason }; });
   var shelf = rows_('shelf').map(function (r) { return { item: r.item, kind: r.kind, hours: Number(r.hours) || 0, unit: r.unit }; });
-  return { ok: true, now: new Date().toISOString(), cutoff: CUTOFF_HOUR_, carryMinHours: CARRY_MIN_HOURS_, shiftStart: shiftStart_(new Date()).toISOString(), extendTo: extendTo_(new Date()).toISOString(), nextD: nextBatchId_('thaw'), nextP: nextBatchId_('prep'), shelf: shelf, active: active.map(function (b) { var o = pubBatch_(b); o.deletable = isDeletable_(b, evs_, bcl_, all); var fr = []; try { fr = JSON.parse(b.from_batches || '[]') || []; } catch (e) { fr = []; } o.from = fr.map(function (x) { return { id: String(x.id), qty: Number(x.qty) || 0 }; }); return o; }), recent: recent, closed: closedForDate_(all, date) };
+  return { ok: true, now: new Date().toISOString(), cutoff: CUTOFF_HOUR_, carryMinHours: CARRY_MIN_HOURS_, shiftStart: shiftStart_(base).toISOString(), extendTo: extendTo_(base).toISOString(), ref: ref ? ref.toISOString() : '', rec: Object.keys(later).filter(function (id) { return !!prior[id]; }), nextD: nextBatchId_('thaw'), nextP: nextBatchId_('prep'), shelf: shelf, active: active.map(function (b) { var o = pastView_(pubBatch_(b), b, ref, later, prior); o.deletable = isDeletable_(b, evs_, bcl_, all); var fr = []; try { fr = JSON.parse(b.from_batches || '[]') || []; } catch (e) { fr = []; } o.from = fr.map(function (x) { return { id: String(x.id), qty: Number(x.qty) || 0 }; }); return o; }), recent: recent, closed: closedForDate_(all, date) };
+}
+// у партии, по которой есть решения за более поздние дни, при исправлении прошлого дня показываем срок, каким он был в тот день (до последующих продлений)
+function pastView_(o, b, ref, later, prior) {
+  if (ref && prior[b.id] && later[b.id] && b.orig_expires_at) { o.expires_at = String(b.orig_expires_at); o.orig_expires_at = ''; }
+  return o;
 }
 // решения по заготовкам, уже принятые за выбранный день (в том числе по партиям, которые закрыты и уже не активны): нужны кухне, когда менеджер переоткрыл день
 function closedForDate_(all, date) {
   if (!date || !DATE_RE_.test(date)) return [];
-  var cl = latestClose_(date), byId = {}, out = [];
+  var cl = latestClose_(date), byId = {}, out = [], ref0 = pastRef_(date), later0 = ref0 ? laterClosed_(date) : {};
   all.forEach(function (b) { byId[b.id] = b; });
   Object.keys(cl).forEach(function (id) {
     var r = cl[id], b = byId[id]; if (!b) return;
-    out.push({ decision: String(r.decision), counted: r.decision === 'used' ? null : (Number(r.counted) || 0), sys: Number(r.sys_remaining) || 0, packs_left: (r.packs_left === '' || r.packs_left === undefined || r.packs_left === null) ? null : Number(r.packs_left), reason: String(r.reason || ''), photo: !!r.photo, kept: Number(r.kept_qty) > 0 ? Number(r.kept_qty) : 0, kept_packs: (r.kept_packs === '' || r.kept_packs === undefined || r.kept_packs === null) ? null : Number(r.kept_packs), batch: pubBatch_(b) });
+    out.push({ decision: String(r.decision), counted: r.decision === 'used' ? null : (Number(r.counted) || 0), sys: Number(r.sys_remaining) || 0, packs_left: (r.packs_left === '' || r.packs_left === undefined || r.packs_left === null) ? null : Number(r.packs_left), reason: String(r.reason || ''), photo: !!r.photo, kept: Number(r.kept_qty) > 0 ? Number(r.kept_qty) : 0, kept_packs: (r.kept_packs === '' || r.kept_packs === undefined || r.kept_packs === null) ? null : Number(r.kept_packs), batch: pastView_(pubBatch_(b), b, ref0, later0, cl) });
   });
   return out;
 }
@@ -2175,15 +2190,18 @@ function batchSpoiledMap_(date) {
 }
 // проверка решений по партиям (ничего не пишет)
 function planBatchClose_(date, list) {
-  var now = new Date(), decisions = {};
+  var ref = pastRef_(date), now = ref || new Date(), decisions = {}, later = ref ? laterClosed_(date) : {};
   (Array.isArray(list) ? list : []).forEach(function (x) { decisions[str_(x && x.id, 30)] = x; });
   var prior = latestClose_(date), plan = [];
   rows_('batches').forEach(function (bt) {
     var p = prior[bt.id] || null;
     if (bt.status !== 'active' && !p) return;
+    if (!p && createdAfter_(bt, ref)) return;   // партия создана уже после той смены: к исправляемому дню не относится
     if (!p && !closeRequired_(bt, now)) return;   // свежая замороженная заготовка в ежедневном пересчёте не участвует
+    var rec = !!(p && ref && later[bt.id]);   // по партии есть решения за более поздние дни: исправляется только запись за этот день, сама партия (её остаток и срок) не меняется
     var rem = Number(bt.qty_remaining) || 0, sys;
-    if (!p) sys = rem;
+    if (rec) sys = Number(p.sys_remaining) || 0;
+    else if (!p) sys = rem;
     else if (p.decision === 'carry' || p.decision === 'extend') sys = rem - Number(p.counted) + Number(p.sys_remaining);   // убираем только поправку прошлого решения
     else if (p.decision === 'spoil' && Number(p.kept_qty) > 0) sys = rem - Number(p.kept_qty) + Number(p.sys_remaining);   // списание + «хранится дальше»: убираем оставленную часть
     else sys = Number(p.sys_remaining);
@@ -2205,7 +2223,7 @@ function planBatchClose_(date, list) {
     }
     var kept = 0, kdec = '';   // при «Списании» часть можно оставить: counted = списано, kept = хранится дальше
     if (dec === 'spoil') { var kv = numOrBlank_(d.kept); if (kv !== '' && kv < 0) throw user_('batch_count_required:' + bt.id); kept = kv === '' ? 0 : kv; }
-    var wasExt = !!(p && (p.decision === 'extend' || p.kept_dec === 'extend')), baseExp = (wasExt && bt.orig_expires_at) ? bt.orig_expires_at : bt.expires_at, extTo = null;   // при повторной отправке считаем от прежнего срока, а не от уже продлённого
+    var wasExt = !!(p && (p.decision === 'extend' || p.kept_dec === 'extend')), baseExp = ((wasExt || rec) && bt.orig_expires_at) ? bt.orig_expires_at : bt.expires_at, extTo = null;   // при повторной отправке считаем от прежнего срока, а не от уже продлённого
     var kdec0 = dec === 'spoil' && kept > 0 ? (new Date(baseExp).getTime() - now.getTime() >= CARRY_MIN_HOURS_ * 3600000 ? 'carry' : 'extend') : '';   // оставленная часть по тем же правилам, что и обычный перенос / продление
     if (dec === 'carry' || kdec0 === 'carry') {
       if (!((dec === 'carry' ? counted : kept) > 0)) throw user_('batch_carry_empty:' + bt.id);
@@ -2213,7 +2231,7 @@ function planBatchClose_(date, list) {
     }
     if (dec === 'extend' || kdec0 === 'extend') {
       if (!((dec === 'extend' ? counted : kept) > 0)) throw user_('batch_carry_empty:' + bt.id);
-      if (bt.orig_expires_at && !wasExt) throw user_('batch_already_extended:' + bt.id);   // продление только один раз
+      if (bt.orig_expires_at && !wasExt && !rec) throw user_('batch_already_extended:' + bt.id);   // продление только один раз
       extTo = extendTo_(now);
       if (decisions[bt.id]) {   // прежнее сохранённое решение при повторной отправке по времени не перепроверяется
         if (new Date(baseExp).getTime() - now.getTime() >= CARRY_MIN_HOURS_ * 3600000) throw user_('batch_extend_not_needed:' + bt.id);   // срока хватает, обычный перенос
@@ -2235,7 +2253,7 @@ function planBatchClose_(date, list) {
         plBatch = (dec === 'carry' || dec === 'extend') ? pl : 0;
       }
     }
-    plan.push({ b: bt, p: p, sys: sys, dec: dec, counted: counted, kept: kept, kdec: kdec0, kpk: kpk, reason: reason, photo: photo, consumed: round_(sys - counted - kept, 3), pl: pl, plBatch: plBatch, extTo: extTo, baseExp: baseExp, wasExt: wasExt });
+    plan.push({ b: bt, p: p, sys: sys, dec: dec, counted: counted, kept: kept, kdec: kdec0, kpk: kpk, reason: reason, photo: photo, consumed: round_(sys - counted - kept, 3), pl: pl, plBatch: plBatch, extTo: extTo, baseExp: baseExp, wasExt: wasExt, rec: rec });
   });
   return plan;
 }
@@ -2243,6 +2261,7 @@ function applyBatchClose_(date, by, version, plan) {
   var nowIso = new Date().toISOString(), rows = [];
   plan.forEach(function (c) {
     var bt = c.b;
+    if (c.rec) { rows.push([date, bt.id, safe_(bt.item), bt.unit, bt.kind, c.sys, c.counted, c.consumed, c.dec, c.dec === 'spoil' ? c.counted : 0, safe_(c.reason), safe_(by), version, nowIso, c.photo || '', c.pl, c.kept > 0 ? c.kept : '', c.kept > 0 ? c.kdec : '', c.kept > 0 ? c.kpk : '']); return; }   // запись за прошедший день: партию не трогаем
     if (c.p) { var rv = { qty_remaining: c.sys, status: 'active', closed_at: '', closed_by: '', close_reason: '' }; if (c.wasExt) { rv.expires_at = c.baseExp; rv.expires_local = localStr_(new Date(c.baseExp)); rv.orig_expires_at = ''; } updateBatch_(bt.id, rv); event_(bt.id, bt.item, 'revert', c.sys, by, '', 'resubmit ' + date, date); }
     if (c.dec === 'carry') { updateBatch_(bt.id, { qty_remaining: c.counted, packs_left: c.plBatch }); event_(bt.id, bt.item, 'carry', c.counted, by, '', c.pl !== '' ? 'packs left ' + c.pl + ' of ' + bt.packs : '', date); }
     else if (c.dec === 'extend') { updateBatch_(bt.id, { qty_remaining: c.counted, packs_left: c.plBatch, expires_at: c.extTo.toISOString(), expires_local: localStr_(c.extTo), orig_expires_at: c.baseExp }); event_(bt.id, bt.item, 'extend', c.counted, by, '', 'extended to ' + localStr_(c.extTo) + (new Date(c.baseExp).getTime() <= Date.now() ? ' (after expiry, was ' + localStr_(new Date(c.baseExp)) + ')' : '') + (c.pl !== '' ? '; packs left ' + c.pl + ' of ' + bt.packs : ''), date); }
@@ -3302,7 +3321,7 @@ function initDates() {
 }
 
 /* ============================== ПАРТИИ ============================== */
-var B = { filter: 'all', formOpen: false, f: { kind: 'prep', item: '', qty: '', packs: '1', start: '', note: '', storage: '', source: '', photo: '', inp: {}, take: {} }, frozenClose: 48, clockSel: '', clkMin: '', act: null, open: {}, bcOpen: {}, loaded: false, active: [], recent: [], shelf: [], skew: 0, carryMin: 8, msg: '', msgBad: false, created: null, busy: false, lastLoad: 0, nextD: '', nextP: '' };
+var B = { filter: 'all', formOpen: false, f: { kind: 'prep', item: '', qty: '', packs: '1', start: '', note: '', storage: '', source: '', photo: '', inp: {}, take: {} }, frozenClose: 48, clockSel: '', clkMin: '', act: null, open: {}, bcOpen: {}, loaded: false, active: [], recent: [], shelf: [], skew: 0, ref: '', rec: {}, carryMin: 8, msg: '', msgBad: false, created: null, busy: false, lastLoad: 0, nextD: '', nextP: '' };
 function nowMs() { return Date.now() + B.skew; }
 function pad2(n) { return ('0' + n).slice(-2); }
 function fmtDT(iso) { var d = zd(new Date(iso).getTime()); return pad2(d.getUTCDate()) + '.' + pad2(d.getUTCMonth() + 1) + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()); }
@@ -3324,7 +3343,7 @@ function loadBatches() {
   return apiGet({ action: 'batches', token: token(), date: S.date }).then(function (r) {
     if (r && (r.error === 'forbidden' || r.error === 'pin_locked') && !CFG.KITCHEN_TOKEN) { ls('ck_token', null); showGate(gateErr(r)); return; }
     if (!r || !r.ok) { B.msg = 'Cannot load preps. / Gagal memuat olahan.'; B.msgBad = true; renderBatches(); return; }
-    B.loaded = true; B.active = r.active; B.recent = r.recent; B.shelf = r.shelf; B.carryMin = r.carryMinHours; B.shiftStart = r.shiftStart || ''; B.nextD = r.nextD || ''; B.nextP = r.nextP || ''; B.extendTo = r.extendTo || ''; B.skew = Date.parse(r.now) - Date.now(); B.msg = ''; B.lastLoad = Date.now();
+    B.loaded = true; B.active = r.active; B.recent = r.recent; B.shelf = r.shelf; B.carryMin = r.carryMinHours; B.shiftStart = r.shiftStart || ''; B.nextD = r.nextD || ''; B.nextP = r.nextP || ''; B.extendTo = r.extendTo || ''; B.ref = r.ref || ''; B.rec = {}; (r.rec || []).forEach(function (id) { B.rec[id] = 1; }); B.skew = Date.parse(r.now) - Date.now(); B.msg = ''; B.lastLoad = Date.now();
     B.active.forEach(function (b) { S.bk[b.id] = b; });
     mergeClosed(r.closed || []); demoPrefillBc();
     renderBatches(); buildBc(); refreshKitchen(); if (!R.loaded) loadRecipes();
@@ -3841,10 +3860,11 @@ function mergeClosed(list) {
   if (changed) saveDraft();
 }
 function bcInfo(id) { return B.active.filter(function (b) { return b.id === id; })[0] || S.bk[id] || null; }
-function canCarry(b) { return Date.parse(b.expires_at) - nowMs() >= B.carryMin * 3600000; }
+function decMs() { return B.ref ? Date.parse(B.ref) : nowMs(); }   // при исправлении прошедшего дня сроки считаются на конец той смены
+function canCarry(b) { return Date.parse(b.expires_at) - decMs() >= B.carryMin * 3600000; }
 // заготовка, которую нельзя оставить на завтра (меньше carryMin часов срока): повар может продлить срок до 10:00 следующего дня, если она в порядке (один раз)
 function extBase(b, id) { var d = S.bc[id]; return (b.orig_expires_at && d && d.decision === 'extend') ? Date.parse(b.orig_expires_at) : Date.parse(b.expires_at); }   // у уже продлённой сегодня считаем от прежнего срока
-function isUrgent(id) { var b = bcInfo(id), d = S.bc[id]; if (!b) return false; if (d && d.prior && d.decision === 'carry') return false; return extBase(b, id) - nowMs() < B.carryMin * 3600000; }
+function isUrgent(id) { var b = bcInfo(id), d = S.bc[id]; if (!b) return false; if (d && d.prior && d.decision === 'carry') return false; return extBase(b, id) - decMs() < B.carryMin * 3600000; }
 function extWhy(b, id) {
   var d = S.bc[id], base = extBase(b, id);
   if (b.orig_expires_at && !(d && d.decision === 'extend')) return 'Already extended once. / Sudah pernah diperpanjang.';
@@ -3909,7 +3929,7 @@ function bcGroupsHtml(ids, urgent, pre) {
       + '<div class="gbody"' + (open ? '' : ' hidden') + '>' + gr.ids.map(function (id) { return bcRowHtml(id, urgent); }).join('') + '</div></div>';
   }).join('');
 }
-function bcZone(id) { var b = bcInfo(id); if (!b || !isUrgent(id)) return 'r'; return extBase(b, id) <= nowMs() ? 'n' : 'x'; }   // n: просрочено, x: не доживёт до завтра, r: остальные
+function bcZone(id) { var b = bcInfo(id); if (!b || !isUrgent(id)) return 'r'; return extBase(b, id) <= decMs() ? 'n' : 'x'; }   // n: просрочено, x: не доживёт до завтра, r: остальные
 function bcSig() { return bcIds().filter(bcInfo).map(function (id) { return id + bcZone(id); }).join(','); }
 function buildBc() {
   var ids = bcIds().filter(function (id) { return bcInfo(id); });
@@ -3931,6 +3951,7 @@ function refreshBc() {
     var id = row.dataset.bid, d = S.bc[id] || {}, b = bcInfo(id); if (!b) return;
     var ok = bcOk(id), carryOk = canCarry(b), urgent = row.dataset.urg === '1', why = urgent ? extWhy(b, id) : '', active = B.active.some(function (x) { return x.id === id; });
     row.className = 'krow bcrow' + (S.armed && !ok ? ' blank' : '');
+    var fz = !!B.rec[id];
     [].forEach.call(row.querySelectorAll('[data-bd]'), function (btn) { var k = btn.dataset.bd; btn.className = 'mini' + (d.decision === k ? ' sel' : ''); if (k === 'carry') btn.disabled = !carryOk; if (k === 'extend') { btn.disabled = !!why; btn.innerHTML = 'Keep until 10:00 / Simpan sampai 10:00' + (why ? '<small class="why">' + esc(lang1(why)) + '</small>' : ''); } });
     row.querySelector('[data-cbox]').hidden = d.decision === 'used';
     var spl = d.decision === 'spoil', kv = numOrNull(d.kept);
@@ -3949,6 +3970,8 @@ function refreshBc() {
     } else if (!carryOk) note.push('Not possible: less than ' + B.carryMin + ' h of shelf life left. / Tidak bisa: sisa masa simpan kurang dari ' + B.carryMin + ' jam.');
     if (spl && kv > 0 && (urgent ? extWhy(b, id) : !canCarry(b))) note.push('Cannot keep the rest: less than ' + B.carryMin + ' h of shelf life left. / Sisanya tidak bisa disimpan: sisa masa simpan kurang dari ' + B.carryMin + ' jam.');
     if (!active) note.push('Already decided earlier — you can change it. / Sudah diputuskan sebelumnya, bisa diubah.');
+    if (fz) note.push('Past day: only the record for this day is corrected, the prep itself stays as it is now. / Hari lalu: hanya catatan hari ini yang dikoreksi, olahan tidak diubah.');
+    else if (B.ref && !d.prior) note.push('Correcting a past day: shelf life is counted at the end of that shift. / Koreksi hari lalu: masa simpan dihitung pada akhir shift itu.');
     row.querySelector('[data-bcnote]').textContent = note.map(lang1).join(' ');
     var se = row.querySelector('[data-bcsum]'), st = bcSumText(id); if (se) { se.hidden = !st; var tx = st ? sumLang(st) : ''; if (se.textContent !== tx) se.textContent = tx; }
     var sm = row.querySelector('[data-bcexp]'); sm.className = bInfo(b).cls === 'exp' ? 'exp' : '';
