@@ -576,6 +576,7 @@ body.fm-open .vsb { display: none; }
 }
 
 /* v9: закрытие дня — сколько в системе, сколько упаковок */
+.bcname{font-weight:600;word-break:break-word}
 .bcsys { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: 6px; font-size: 13px; color: var(--muted); }
 .bcsys b { color: var(--ink); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .bcsys .bcpk { flex-basis: 100%; font-size: 12.5px; }
@@ -2928,7 +2929,7 @@ function initDates() {
 }
 
 /* ============================== ПАРТИИ ============================== */
-var B = { filter: 'all', formOpen: false, f: { kind: 'prep', item: '', qty: '', packs: '1', start: '', note: '', storage: 'chilled', source: '', photo: '', inp: {} }, frozenClose: 48, clockSel: '', clkMin: '', act: null, open: {}, bcOpen: {}, loaded: false, active: [], recent: [], shelf: [], skew: 0, carryMin: 8, msg: '', msgBad: false, created: null, busy: false, lastLoad: 0, nextD: '', nextP: '' };
+var B = { filter: 'all', formOpen: false, f: { kind: 'prep', item: '', qty: '', packs: '1', start: '', note: '', storage: '', source: '', photo: '', inp: {} }, frozenClose: 48, clockSel: '', clkMin: '', act: null, open: {}, bcOpen: {}, loaded: false, active: [], recent: [], shelf: [], skew: 0, carryMin: 8, msg: '', msgBad: false, created: null, busy: false, lastLoad: 0, nextD: '', nextP: '' };
 function nowMs() { return Date.now() + B.skew; }
 function pad2(n) { return ('0' + n).slice(-2); }
 function fmtDT(iso) { var d = zd(new Date(iso).getTime()); return pad2(d.getUTCDate()) + '.' + pad2(d.getUTCMonth() + 1) + ' ' + pad2(d.getUTCHours()) + ':' + pad2(d.getUTCMinutes()); }
@@ -3154,13 +3155,13 @@ function renderBForm() {
   var f = B.f, sb = bSrcBatch(), sel = bItem(f.kind, f.item), unit = sb ? sb.unit : sel ? sel[2] : '';
   if (f.kind === 'thaw' && f.source && !sb) { f.source = ''; f.item = ''; }
   if (!f.start) f.start = localInputValue(new Date());
-  if (sel && f.storage === 'frozen' && !sel[4]) f.storage = 'chilled';
+  if (sel && f.storage === 'frozen' && !sel[4]) f.storage = '';   // этой позиции морозить нельзя: повар выбирает место заново
   var h = '<div class="meta"><div class="fieldlab full">Type / Jenis<div class="seg" role="group" aria-label="Type / Jenis" style="margin-top:4px"><button type="button" data-bkf="prep" class="' + (f.kind === 'prep' ? 'on' : '') + '"><span class="bi"><span>Prep</span><span>Olahan</span></span></button><button type="button" data-bkf="thaw" class="' + (f.kind === 'thaw' ? 'on' : '') + '"><span class="bi"><span>Defrost</span><span>Cairkan</span></span></button></div></div>' + (S.fixed ? '' : '<label class="fieldlab">Cook name / Nama koki<select class="inp" data-bfld="cook" style="font-size:15px">' + cookOptions() + '</select></label>');
   if (f.kind === 'thaw') {
     h += bDefrostSelect();
   } else {
     h += bItemSelect('prep', f.item);
-    h += '<div class="fieldlab full">Storage / Penyimpanan<div class="seg" role="group" aria-label="Storage" style="margin-top:4px"><button type="button" data-bst="chilled" class="' + (f.storage !== 'frozen' ? 'on' : '') + '">Done / In Stock</button><button type="button" data-bst="frozen" class="' + (f.storage === 'frozen' ? 'on' : '') + '"' + (sel && !sel[4] ? ' disabled title="No freezing for this item / Tidak bisa dibekukan"' : '') + '>Frozen / Beku</button></div></div>';
+    h += '<label class="fieldlab full">Storage / Penyimpanan<select class="inp" data-bfld="storage" style="font-size:15px;font-weight:600" aria-label="Storage / Penyimpanan"><option value=""' + (f.storage ? '' : ' selected') + '>Choose… / Pilih…</option><option value="chilled"' + (f.storage === 'chilled' ? ' selected' : '') + '>Chiller</option><option value="frozen"' + (f.storage === 'frozen' ? ' selected' : '') + (sel && !sel[4] ? ' disabled' : '') + '>Freezer' + (sel && !sel[4] ? ' ✕' : '') + '</option></select></label>';
   }
   var qrc = f.kind === 'prep' ? bRecipe(f.item) : null, qnet = qrc && qrc.lines.length && !bNeedsOut(qrc);
   h += '<label class="fieldlab">' + (qnet ? 'Final net weight of the prep / Berat bersih akhir' : 'Quantity / Jumlah') + (unit ? ' (' + esc(unit) + (sb ? ', max ' + fmtN(sb.qty_remaining) : '') + ')' : '') + '<input class="inp" type="text" inputmode="decimal" autocomplete="off" data-bfld="qty" value="' + esc(f.qty) + '"></label>';
@@ -3175,6 +3176,7 @@ function bNextStep() {
   var f = B.f, sb = bSrcBatch(), q = numOrNull(clean(f.qty || ''));
   if (!S.fixed && !(S.name || '').trim()) return ['Choose your name / Pilih nama Anda', false];
   if (!(sb ? sb.item : f.item)) return ['Choose the item from the list / Pilih barang dari daftar', false];
+  if (f.kind === 'prep' && !f.storage) return ['Choose where the prep goes: Chiller or Freezer / Pilih tempat penyimpanan: Chiller atau Freezer', false];
   if (!q || q <= 0) return ['Enter the quantity / Isi jumlah', false];
   var rcp = f.kind === 'prep' ? bRecipe(f.item) : null; if (rcp && rcp.lines.length && bInpFirstMissing(rcp) >= 0) return ['Enter the gross weight of every ingredient / Isi berat kotor semua bahan', false];
   if (!f.photo) return ['Write or print the sticker, stick it on, then take a photo / Tulis atau cetak stiker, tempel, lalu foto', false];
@@ -3185,24 +3187,24 @@ function bTag() {   // помечаем блоки формы по шагам; �
   var r = $('bForm'); if (!r) return;
   function tag(el, k) { if (el) { el = el.closest('.fieldlab') || el; el.setAttribute('data-sec', k); } }
   tag(r.querySelector('[data-bfld=cook]'), 'cook'); tag(r.querySelector('[data-bfld=item]'), 'item'); tag(r.querySelector('[data-bfld=dsel]'), 'item');
-  tag(r.querySelector('[data-bst]'), 'st'); tag(r.querySelector('[data-bfld=qty]'), 'qty');
+  tag(r.querySelector('[data-bfld=storage]'), 'st'); tag(r.querySelector('[data-bfld=qty]'), 'qty');
   var ib = r.querySelector('.ingbox'); if (ib) ib.setAttribute('data-sec', 'ing');
   tag(r.querySelector('[data-bpacks]'), 'late'); tag(r.querySelector('[data-bfld=start]'), 'late'); tag(r.querySelector('[data-bfld=note]'), 'late');
   var pv = $('bPrev'); if (pv) pv.setAttribute('data-sec', 'late'); var st = $('bSticker'); if (st) st.setAttribute('data-sec', 'late');
 }
 function bStageNow() {   // 0 — позиция не выбрана, 1 — нет количества, 2 — не все ингредиенты, 3 — можно заполнять упаковки, дату, стикер
   var f = B.f, sb = bSrcBatch(), q = numOrNull(clean(f.qty || ''));
-  if (!(sb ? sb.item : f.item)) return 0; if (!(q > 0)) return 1;
+  if (!(sb ? sb.item : f.item)) return 0; if (f.kind === 'prep' && !f.storage) return 0; if (!(q > 0)) return 1;   // сначала повар выбирает, куда кладёт заготовку
   var rcp = f.kind === 'prep' ? bRecipe(f.item) : null; return rcp && rcp.lines.length && bInpFirstMissing(rcp) >= 0 ? 2 : 3;
 }
 function bStages() {
   var r = $('bForm'); if (!r) return; var f = B.f, sb = bSrcBatch(), key = f.kind + '|' + (sb ? sb.id : f.item), now = bStageNow();
   if (f.revKey !== key) { f.revKey = key; f.rev = 0; } f.rev = Math.max(f.rev || 0, now);
-  var rv = f.rev, show = { cook: true, item: true, st: rv >= 1, qty: rv >= 1, ing: rv >= 2, late: rv >= 3 }, cur = '';
-  if (!S.fixed && !(S.name || '').trim()) cur = 'cook'; else if (now === 0) cur = 'item'; else if (now === 1) cur = 'qty'; else if (now === 2) cur = 'ing'; else if (!f.photo) cur = 'late';
+  var rv = f.rev, hasItem = !!(sb ? sb.item : f.item), show = { cook: true, item: true, st: rv >= 1 || hasItem, qty: rv >= 1, ing: rv >= 2, late: rv >= 3 }, cur = '';
+  if (!S.fixed && !(S.name || '').trim()) cur = 'cook'; else if (now === 0) cur = hasItem ? 'st' : 'item'; else if (now === 1) cur = 'qty'; else if (now === 2) cur = 'ing'; else if (!f.photo) cur = 'late';
   Array.prototype.forEach.call(r.querySelectorAll('[data-sec]'), function (el) { var k = el.getAttribute('data-sec'); el.hidden = !show[k]; el.classList.toggle('cur', k === cur && !el.hidden && k !== 'late'); });
   var sk = $('bSticker'); if (sk) sk.classList.toggle('cur', cur === 'late');
-  if (rv >= 1 && !f.foc) { f.foc = 1; setTimeout(function () { var qi = document.querySelector('#bForm [data-bfld=qty]'); if (qi && B.formOpen && !document.querySelector('#bForm').contains(document.activeElement)) qi.focus(); }, 0); }   // позиция выбрана — сразу в поле количества (после того как обработчик допишет все перерисовки)
+  if (rv >= 1 && !f.foc && (f.kind === 'thaw' || f.storage)) { f.foc = 1; setTimeout(function () { var qi = document.querySelector('#bForm [data-bfld=qty]'); if (qi && B.formOpen && !document.querySelector('#bForm').contains(document.activeElement)) qi.focus(); }, 0); }   // позиция выбрана — сразу в поле количества (после того как обработчик допишет все перерисовки)
 }
 function updateBNext() {
   var n = $('bNext'); if (!n) return; var r = bNextStep(); n.innerHTML = r[1] ? '<span>✓ ' + esc(biPick(r[0], curLang())) + '</span>' : '<span class="bi"><span>Next: ' + esc(biPick(r[0], 'en')) + '</span><span>Langkah: ' + esc(biPick(r[0], 'id')) + '</span></span>'; n.className = 'nextstep' + (r[1] ? ' ready' : '');
@@ -3232,6 +3234,7 @@ function doBatchCreate() {
   var f = B.f, sb = bSrcBatch(), it = sb ? [sb.item, 'thaw', sb.unit, DEFROST_H, 0, ''] : bItem(f.kind, f.item), name = (S.name || '').trim();
   if (!name) { B.msg = 'Choose the cook name. / Pilih nama koki.'; B.msgBad = true; renderBatches(); var ci = document.querySelector('#bForm [data-bfld=cook]'); if (ci) ci.focus(); return; }
   if (!it) { B.msg = 'Choose an item. / Pilih barang.'; B.msgBad = true; renderBatches(); return; }
+  if (f.kind === 'prep' && !f.storage) { B.msg = 'Choose where the prep goes: Chiller or Freezer. / Pilih tempat penyimpanan: Chiller atau Freezer.'; B.msgBad = true; renderBatches(); var sti = document.querySelector('#bForm [data-bfld=storage]'); if (sti) sti.focus(); return; }
   var qty = numOrNull(f.qty); if (!(qty > 0)) { B.msg = 'Enter quantity. / Isi jumlah.'; B.msgBad = true; renderBatches(); return; }
   var rcp = f.kind === 'prep' ? bRecipe(f.item) : null, inputs = null;
   if (rcp && rcp.lines.length) { var mj = bInpFirstMissing(rcp); if (mj >= 0) { B.msg = errText('inputs_required:' + (mj < rcp.lines.length ? rcp.lines[mj].ing : '__out'), true); B.msgBad = true; renderBatches(); return; } var iv = bInpVals(rcp); inputs = rcp.lines.map(function (l, j) { return { i: l.ing, g: iv[j] }; }); if (bNeedsOut(rcp)) inputs.push({ i: '__out', g: iv[rcp.lines.length] }); }
@@ -3246,7 +3249,7 @@ function doBatchCreate() {
   if (B.busy) return; B.busy = true; ls('ck_name', name);
   api(body).then(function (r) {
     B.busy = false;
-    if (r && r.ok) { B.created = r.batch; B.msg = ''; f.qty = ''; f.packs = '1'; f.note = ''; f.start = ''; f.source = ''; f.photo = ''; f.inp = {}; f.rev = 0; f.revKey = ''; f.foc = 0; delete PHX['f:new']; bSetNext(''); B.formOpen = false; renderBForm(); renderBatches(); renderClock(); loadBatches(); var cid = r.batch.id; setTimeout(function () { if (B.created && B.created.id === cid) { B.created = null; renderBatches(); } }, 30000); }
+    if (r && r.ok) { B.created = r.batch; B.msg = ''; f.qty = ''; f.packs = '1'; f.note = ''; f.start = ''; f.source = ''; f.photo = ''; f.storage = ''; f.inp = {}; f.rev = 0; f.revKey = ''; f.foc = 0; delete PHX['f:new']; bSetNext(''); B.formOpen = false; renderBForm(); renderBatches(); renderClock(); loadBatches(); var cid = r.batch.id; setTimeout(function () { if (B.created && B.created.id === cid) { B.created = null; renderBatches(); } }, 30000); }
     else bErr(r);
   });
 }
@@ -3288,7 +3291,7 @@ function onBatchesClick(e) {
   else if (t.id === 'bNew' || t.id === 'bNew2') { B.formOpen = !B.formOpen; if (B.formOpen) { B.created = null; renderBForm(); loadBatches(); $('gForm').scrollTop = 0; } else syncPanel(); }
   else if (t.id === 'gClose') { B.formOpen = false; renderClock(); }
   else if (t.dataset.pickitem) { var was = B.formOpen; B.created = null; B.f.item = t.dataset.pickitem; if (B.f.kind === 'thaw') B.f.source = ''; bPhotoReset('Sticker changed, retake the photo. / Stiker berubah, foto ulang.'); B.formOpen = true; renderBForm(); if (!was) loadBatches(); }
-  else if (t.dataset.bk || t.dataset.bkf) { B.created = null; B.f.kind = t.dataset.bk || t.dataset.bkf; B.f.item = ''; B.f.storage = 'chilled'; B.f.source = ''; bPhotoReset('Sticker changed, retake the photo. / Stiker berubah, foto ulang.'); if (B.formOpen) renderBForm(); else { renderPick(); syncPanel(); } }
+  else if (t.dataset.bk || t.dataset.bkf) { B.created = null; B.f.kind = t.dataset.bk || t.dataset.bkf; B.f.item = ''; B.f.storage = ''; B.f.source = ''; bPhotoReset('Sticker changed, retake the photo. / Stiker berubah, foto ulang.'); if (B.formOpen) renderBForm(); else { renderPick(); syncPanel(); } }
   else if (t.dataset.bst) { B.created = null; B.f.storage = t.dataset.bst; bPhotoReset('Sticker changed, retake the photo. / Stiker berubah, foto ulang.'); renderBForm(); }
   else if (t.dataset.bcreate !== undefined) doBatchCreate();
   else if (t.dataset.bact === 'use' || t.dataset.bact === 'spoil') { B.act = { id: t.dataset.id, type: t.dataset.bact, qty: '', reason: '', photo: '' }; B.msg = ''; renderBatches(); }
@@ -3303,6 +3306,7 @@ function onBatchesInput(e) {
   if (t.dataset.bi && B.act) { if (t.dataset.bi === 'qty') { var v = clean(t.value); if (v !== t.value) t.value = v; B.act.qty = v; var sh = $('bSumHint'), sb0 = B.act.type === 'carry' && bcInfo(B.act.id); if (sh && sb0) { var st0 = splitText(sb0, bcSysQty(B.act.id), 'carry', numOrNull(v)); sh.hidden = !st0; sh.textContent = st0 ? lang1(st0) : ''; } } else if (t.dataset.bi === 'packs') { var pv0 = t.value.replace(/\D/g, '').slice(0, 2); if (pv0 !== t.value) t.value = pv0; B.act.packs = pv0; } else B.act.reason = t.value; }
   else if (t.dataset.bfld === 'cook') { S.name = t.value; ls('ck_name', S.name); $('byName').value = S.name; $('byName2').value = S.name; bPhotoReset('Sticker changed, retake the photo. / Stiker berubah, foto ulang.'); updateBPrev(); phUpdate(document.querySelector('#bForm [data-ph="f:new"]')); }
   else if (t.dataset.bfld === 'dsel') { if (e.type !== 'change') return; var dv = t.value; B.created = null; B.f.source = dv.indexOf('b:') === 0 ? dv.slice(2) : ''; var dsb = bSrcBatch(); B.f.item = dsb ? dsb.item : dv.indexOf('i:') === 0 ? dv.slice(2) : ''; bPhotoReset('Sticker changed, retake the photo. / Stiker berubah, foto ulang.'); renderBForm(); }
+  else if (t.dataset.bfld === 'storage') { if (e.type !== 'change') return; B.created = null; B.f.storage = t.value; B.msg = ''; bPhotoReset('Sticker changed, retake the photo. / Stiker berubah, foto ulang.'); renderBatches(); renderBForm(); }
   else if (t.dataset.bfld === 'item') { if (e.type !== 'change') return; B.created = null; B.f.item = t.value; if (B.f.kind === 'thaw') B.f.source = ''; bPhotoReset('Sticker changed, retake the photo. / Stiker berubah, foto ulang.'); renderBForm(); }
   else if (t.dataset.bfld) { var k = t.dataset.bfld, val = t.value; if (k === 'qty') { val = clean(val); if (val !== t.value) t.value = val; } if (k === 'packs') { val = String(val).replace(/\D/g, '').slice(0, 2); if (val !== t.value) t.value = val; } B.f[k] = val; if (k === 'qty') updateBIng(); if (k === 'item') B.created = null; if (k === 'item' || k === 'start') bPhotoReset('Sticker changed, retake the photo. / Stiker berubah, foto ulang.'); if (k === 'item' && e.type === 'change') renderBForm(); else updateBPrev(); }
 }
@@ -3463,7 +3467,7 @@ function bcRowHtml(id, urgent) {
   var b = bcInfo(id), i = bInfo(b), pk = packsOf(b), u = esc(b.unit);
   var sys = '<div class="bcsys"><span>In the system / Di sistem</span><b>' + fmtN(b.qty_remaining) + (b.qty_remaining !== b.qty_initial ? ' / ' + fmtN(b.qty_initial) : '') + ' ' + u + '</b>'
     + (pk > 1 ? '<span class="bcpk">' + esc(packText(b.qty_initial, pk, b.unit)) + (Number(b.packs_left) > 0 && Number(b.packs_left) < pk ? ' · ' + Number(b.packs_left) + ' of ' + pk + ' packs left / sisa ' + Number(b.packs_left) + ' dari ' + pk + ' kemasan' : '') + '</span>' : '') + '</div>';
-  return '<div class="krow bcrow" data-bid="' + esc(id) + '"' + (urgent ? ' data-urg="1"' : '') + '><div class="nm">№ <b>' + esc(id) + '</b><small class="' + (i.cls === 'exp' ? 'exp' : '') + '" data-bcexp>' + bLeftText(b) + ' (' + fmtDT(b.expires_at) + ')</small>' + sys + '</div>'
+  return '<div class="krow bcrow" data-bid="' + esc(id) + '"' + (urgent ? ' data-urg="1"' : '') + '><div class="nm">№ <b>' + esc(id) + '</b><span class="bcname"> · ' + esc(b.item) + '</span><small class="' + (i.cls === 'exp' ? 'exp' : '') + '" data-bcexp>' + bLeftText(b) + ' (' + fmtDT(b.expires_at) + ')</small>' + sys + '</div>'
     + '<div data-cbox class="bcin"><div><div class="lab" data-lab="left">Left now / Sisa sekarang (' + u + ')</div><div class="lab" data-lab="waste" hidden>Waste / Rusak (' + u + ')</div><input class="inp" type="text" inputmode="decimal" autocomplete="off" placeholder="–" data-bc="counted" aria-label="Left now ' + esc(id) + '"></div>'
     + '<div data-keptbox hidden><div class="lab">Still stored / Masih disimpan (' + u + ')</div><input class="inp" type="text" inputmode="decimal" autocomplete="off" placeholder="0" data-bc="kept" aria-label="Still stored ' + esc(id) + '"></div>'
     + (pk > 1 ? '<div data-packsbox><div class="lab">Packs left / Sisa kemasan (of ' + pk + ')</div><input class="inp" type="text" inputmode="numeric" autocomplete="off" placeholder="–" data-bc="packs" aria-label="Packs left ' + esc(id) + '"></div>' : '') + '</div>'
