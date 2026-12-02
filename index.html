@@ -4827,7 +4827,8 @@ function salesGuess(h) {
   var m = {}, i;
   for (i = 0; i < h.length; i++) if (m.name === undefined && /dish|menu|title|name|item|product|блюд|назван|наимен|позиц/i.test(h[i])) m.name = i;
   if (m.name === undefined) m.name = 0;
-  for (i = 0; i < h.length; i++) if (i !== m.name && m.qty === undefined && /qty|quant|portion|porsi|count|sold|pcs|порц|колич|кол-во|шт/i.test(h[i])) m.qty = i;
+  var perPortion = /брутто|нетто|gross|net\b|\/\s*порц|per\s*portion|стоим|cost|price|цена/i;   // «Брутто/порц., г» — это норма на порцию, а не количество проданных порций
+  for (i = 0; i < h.length; i++) if (i !== m.name && m.qty === undefined && !perPortion.test(h[i]) && /qty|quant|portion|porsi|count|sold|pcs|порц|колич|кол-во|шт/i.test(h[i])) m.qty = i;
   for (i = 0; i < h.length; i++) if (i !== m.name && m.qty === undefined && /expense|sales|продан|расход|продаж/i.test(h[i])) m.qty = i;
   if (m.qty === undefined) for (i = 0; i < h.length; i++) if (i !== m.name) { m.qty = i; break; }
   return m;
@@ -4837,12 +4838,15 @@ function trimCalcFor(sl, norms) {
   if (!sl || !sl.text) return null;
   var P = parsePos(sl.text); if (!P) return null;
   var mp = sl.map && sl.map.name !== undefined && sl.map.qty !== undefined ? sl.map : salesGuess(P.headers);
+  if (/брутто|нетто|gross|net\b|\/\s*порц|per\s*portion|стоим|cost|price|цена/i.test(P.headers[mp.qty] || '')) mp = salesGuess(P.headers);   // в сохранённом выборе стоит колонка нормы на порцию: берём колонку количества
   var by = {}, sold = {}, label = {}, res = { P: P, map: mp, prod: {}, lines: [], unmatched: [], soldDishes: 0 };
   norms.forEach(function (n) { (by[norm(n.dish)] = by[norm(n.dish)] || []).push(n); });
+  // отчёт «расход ингредиента» состоит из разделов (манго, авокадо, картофель) с повторяющейся шапкой, и одно блюдо встречается в нескольких разделах с одним и тем же количеством: тогда блюдо берём один раз (максимум), а не суммируем
+  var hn = norm(P.headers[mp.name] || ''), multi = !!hn && P.data.some(function (r) { return norm(r[mp.name]) === hn; });
   P.data.forEach(function (r) {
-    var nm = norm(r[mp.name]); if (!nm) return;
+    var nm = norm(r[mp.name]); if (!nm || nm === hn || /^(итого|всего|total)(\s|$)/.test(nm)) return;
     var q = parseNum(r[mp.qty]); if (q === null || !(q > 0)) return;
-    sold[nm] = (sold[nm] || 0) + q; if (!label[nm]) label[nm] = r[mp.name];
+    sold[nm] = multi ? Math.max(sold[nm] || 0, q) : (sold[nm] || 0) + q; if (!label[nm]) label[nm] = r[mp.name];
   });
   TRIM_PRODS.forEach(function (x) { res.prod[x[0]] = { portions: 0, gross: 0, net: 0 }; });
   Object.keys(sold).forEach(function (nm) {
