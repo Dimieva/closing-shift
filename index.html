@@ -4121,6 +4121,12 @@ function unitFactor(posUnit, ourUnit, item) {
   if (/^(г|гр|g|gr|мл|ml)\.?$/.test(u)) return 1;
   return M.kgToG ? 1000 : 1;
 }
+// Себестоимость из POS: цена в файле всегда за килограмм (литр) или за штуку, независимо от того, в чём остатки. Приводим к нашей единице: г/мл = цена ÷ 1000; банка (TUNA CANNES) = цена за кг × вес банки в кг; штуки = как есть.
+function posCost(cost, f, unit, item) {
+  if (unit === 'g' || unit === 'ml') return cost / 1000;
+  if (unit === 'pcs' && packG(item)) return cost * packG(item) / 1000;
+  return cost / f;
+}
 function buildPos() {
   var P = parsePos(M.text); if (!P) return null;
   var out = [], m = M.map;
@@ -4130,10 +4136,10 @@ function buildPos() {
     out.push({ name: name.trim(), rawUnit: m.unit === undefined || m.unit === '' ? '' : String(r[m.unit] || '').trim(), posUnit: '', start: g('start'), income: Math.abs(g('income') || 0), sales: Math.abs(g('sales') || 0), writeoff: Math.abs(g('writeoff') || 0), final: g('final'), cost: g('cost') === null ? null : Math.abs(g('cost')) });
   });
   applyPosAlias(out);
-  out.forEach(function (p) {   // единица POS нужна только для позиций в штуках: берём из колонки Unit; если колонки нет, число меньше 60 (1,017 = 1 017 г) или цена за единицу больше 2 000 считаем килограммами, иначе граммами
+  out.forEach(function (p) {   // единица POS нужна только для позиций в штуках: берём из колонки Unit; если колонки нет, число меньше 60 (1,017 = 1 017 г) считаем килограммами, иначе граммами
     if (!packG(p.name)) return;
     var smp = Math.max(Math.abs(p.final || 0), Math.abs(p.sales || 0), Math.abs(p.income || 0));
-    p.posUnit = p.rawUnit || (!M.kgToG && ((smp > 0 && smp < 60) || (p.cost > 2000)) ? 'кг' : '');   // цена за грамм выше 2 000 невозможна: значит цена за кг
+    p.posUnit = p.rawUnit || (!M.kgToG && (smp > 0 && smp < 60) ? 'кг' : '');
   });
   return { P: P, rows: out };
 }
@@ -4160,7 +4166,7 @@ function computeRows() {
   return rv.items.map(function (k0) {
     var k = {}; Object.keys(k0).forEach(function (x) { k[x] = k0[x]; }); k.spoiled = (Number(k0.spoiled) || 0) + (Number(k0.batch_spoiled) || 0);   // порча из партий прибавляется автоматически
     var p0 = built ? (pos[norm(k.item)] || null) : null, p = null;
-    if (p0) { var f = unitFactor(p0.posUnit, k.unit, k.item); p = { hasInc: !(M.map.income === undefined || M.map.income === ''), hasWo: !(M.map.writeoff === undefined || M.map.writeoff === ''), start: p0.start === null ? null : p0.start * f, income: p0.income * f, sales: p0.sales * f, writeoff: p0.writeoff * f, final: p0.final === null || p0.final === undefined ? null : p0.final * f, cost: p0.cost === null || p0.cost === undefined || !(p0.cost > 0) ? null : p0.cost / f }; }   // средняя себестоимость остатка за единицу POS → за нашу единицу (кг→г: делим на 1000)
+    if (p0) { var f = unitFactor(p0.posUnit, k.unit, k.item); p = { hasInc: !(M.map.income === undefined || M.map.income === ''), hasWo: !(M.map.writeoff === undefined || M.map.writeoff === ''), start: p0.start === null ? null : p0.start * f, income: p0.income * f, sales: p0.sales * f, writeoff: p0.writeoff * f, final: p0.final === null || p0.final === undefined ? null : p0.final * f, cost: p0.cost === null || p0.cost === undefined || !(p0.cost > 0) ? null : posCost(p0.cost, f, k.unit, k.item) }; }   // средняя себестоимость остатка за единицу POS → за нашу единицу (кг→г: делим на 1000)
     k.rawFinal = k0.final; k.inPreps = Number(k0.in_preps) || 0;   // заготовки в пересчёте на сырьё прибавляются к тому, что посчитала кухня
     if (k.final !== '' && k.final !== null && !Number(k.skipped)) k.final = Math.round((Number(k.final) + k.inPreps) * 1000) / 1000;
     var pf = prev[norm(k.item)] !== undefined ? prev[norm(k.item)] : null;
@@ -4653,7 +4659,7 @@ function doRelease() {
   if ((t.nopos > 0 || t.noinit > 0) && !M.armed) { M.armed = true; updateRelease(t); setMsg('Items without POS data or without a start: ' + (t.nopos + t.noinit) + '. Tap again to release anyway. / Barang tanpa data POS atau tanpa awal: ' + (t.nopos + t.noinit) + '. Ketuk lagi untuk tetap rilis.', true); return; }
   M.busy = 'release'; updateRelease(t); setMsg('Releasing… / Merilis…');
   var f = function (v) { return v === null ? '' : v; };
-  var pos = built.rows.map(function (p) { var ki = M.review.items.filter(function (k) { return norm(k.item) === norm(p.name); })[0] || {}, fc = unitFactor(p.posUnit, ki.unit, ki.item); return { name: p.name, start: '', income: M.map.income === undefined || M.map.income === '' ? '' : p.income * fc, sales: p.sales * fc, writeoff: '', final: p.final === null || p.final === undefined ? '' : p.final * fc, cost: p.cost === null || p.cost === undefined ? '' : p.cost / fc }; });
+  var pos = built.rows.map(function (p) { var ki = M.review.items.filter(function (k) { return norm(k.item) === norm(p.name); })[0] || {}, fc = unitFactor(p.posUnit, ki.unit, ki.item); return { name: p.name, start: '', income: M.map.income === undefined || M.map.income === '' ? '' : p.income * fc, sales: p.sales * fc, writeoff: '', final: p.final === null || p.final === undefined ? '' : p.final * fc, cost: p.cost === null || p.cost === undefined ? '' : posCost(p.cost, fc, ki.unit, ki.item) }; });
   api({ action: 'release', pin: M.pin, date: M.date, invoicesOk: true, suppliesOk: t.sup > 0 && M.supOk === true, pos: pos, salesTotal: numOrNull(clean(M.salesTotal)) === null ? '' : numOrNull(clean(M.salesTotal)), comment: M.comment }).then(function (r) {
     M.busy = ''; M.armed = false;
     if (!r.ok) { updateRelease(t); setMsg(errText(r.error), true); return; }
