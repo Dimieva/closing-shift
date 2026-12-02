@@ -4843,7 +4843,7 @@ function trimCalcFor(sl, norms) {
   var by = {}, sold = {}, label = {}, res = { P: P, map: mp, prod: {}, lines: [], unmatched: [], soldDishes: 0 };
   norms.forEach(function (n) { (by[norm(n.dish)] = by[norm(n.dish)] || []).push(n); });
   // отчёт «расход ингредиента» состоит из разделов (манго, авокадо, картофель) с повторяющейся шапкой, и одно блюдо встречается в нескольких разделах с одним и тем же количеством: тогда блюдо берём один раз (максимум), а не суммируем
-  var hn = norm(P.headers[mp.name] || ''), multi = !!hn && P.data.some(function (r) { return norm(r[mp.name]) === hn; });
+  var hn = norm(P.headers[mp.name] || ''), multi = (!!hn && P.data.some(function (r) { return norm(r[mp.name]) === hn; })) || P.headers.some(function (x, j) { return j !== mp.name && j !== mp.qty && /ингредиент|ingredient/i.test(x); });   // отчёт по ингредиентам: есть колонка «Ингредиент», блюдо повторяется по одной строке на ингредиент
   P.data.forEach(function (r) {
     var nm = norm(r[mp.name]); if (!nm || nm === hn || /^(итого|всего|total)(\s|$)/.test(nm)) return;
     var q = parseNum(r[mp.qty]); if (q === null || !(q > 0)) return;
