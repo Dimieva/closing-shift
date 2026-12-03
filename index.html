@@ -1766,7 +1766,15 @@ function pastRef_(date) {
 }
 // партии, по которым уже есть решения за более поздние дни: их решение за исправляемый день менять нельзя (позднейшие дни от него зависят)
 function laterClosed_(date) { var m = {}; rows_('bclose').forEach(function (r) { if (dstr_(r.date) > date) m[r.batch_id] = true; }); return m; }
-function createdAfter_(bt, ref) { return !!(ref && bt.created_at && new Date(bt.created_at).getTime() > ref.getTime() + 60000); }
+// с какого момента партия реально существовала: если её внесли позже, чем приготовили (записали задним числом), считаем от времени приготовления
+function existedAt_(bt) {
+  var c = bt.created_at ? new Date(bt.created_at).getTime() : NaN, pr = bt.produced_at ? new Date(bt.produced_at).getTime() : NaN;
+  if (isNaN(c)) return pr; if (isNaN(pr)) return c;
+  return (pr < c && pr > c - 31 * 86400000) ? pr : c;
+}
+function createdAfter_(bt, ref) { var t = existedAt_(bt); return !!(ref && !isNaN(t) && t > ref.getTime() + 60000); }
+// сколько партии ушло в расход / порчу уже после исправляемого дня: на конец того дня её остаток был больше нынешнего на эту сумму
+function laterUse_(evs, id, date) { var t = 0; evs.forEach(function (e) { if (e.batch_id === id && (e.type === 'use' || e.type === 'spoil') && String(e.shift_date).slice(0, 10) > date) t += Number(e.qty) || 0; }); return round_(t, 3); }
 function localStr_(d) { return Utilities.formatDate(d, tz_(), 'yyyy-MM-dd HH:mm'); }
 function pubBatch_(b) {
   var yv = pubYield_(b); return { yield_pct: yv.yield_pct, norm_pct: yv.norm_pct, inputs: yv.inputs, packs: Number(b.packs) || 1, packs_left: (b.packs_left === '' || b.packs_left === undefined || b.packs_left === null) ? null : Number(b.packs_left), photo: !!b.photo, storage: b.storage || 'chilled', source: b.source || '', id: b.id, kind: b.kind, item: b.item, unit: b.unit, qty_initial: Number(b.qty_initial) || 0, qty_remaining: Number(b.qty_remaining) || 0, produced_at: b.produced_at, expires_at: b.expires_at, orig_expires_at: b.orig_expires_at || '', shelf_hours: Number(b.shelf_hours) || 0, created_by: b.created_by, note: b.note };
@@ -1779,7 +1787,7 @@ function batchesPublic_(date) {
   var recent = all.filter(function (b) { return b.status !== 'active' && b.status !== 'deleted' && String(b.closed_at) >= weekAgo; }).sort(function (a, b) { return a.closed_at < b.closed_at ? 1 : -1; }).slice(0, 40)
     .map(function (b) { return { id: b.id, kind: b.kind, item: b.item, unit: b.unit, qty_initial: Number(b.qty_initial) || 0, status: b.status, closed_at: b.closed_at, close_reason: b.close_reason }; });
   var shelf = rows_('shelf').map(function (r) { return { item: r.item, kind: r.kind, hours: Number(r.hours) || 0, unit: r.unit }; });
-  return { ok: true, now: new Date().toISOString(), cutoff: CUTOFF_HOUR_, carryMinHours: CARRY_MIN_HOURS_, shiftStart: shiftStart_(base).toISOString(), extendTo: extendTo_(base).toISOString(), ref: ref ? ref.toISOString() : '', rec: Object.keys(later).filter(function (id) { return !!prior[id]; }), nextD: nextBatchId_('thaw'), nextP: nextBatchId_('prep'), shelf: shelf, active: active.map(function (b) { var o = pastView_(pubBatch_(b), b, ref, later, prior); o.deletable = isDeletable_(b, evs_, bcl_, all); var fr = []; try { fr = JSON.parse(b.from_batches || '[]') || []; } catch (e) { fr = []; } o.from = fr.map(function (x) { return { id: String(x.id), qty: Number(x.qty) || 0 }; }); return o; }), recent: recent, closed: closedForDate_(all, date) };
+  return { ok: true, now: new Date().toISOString(), cutoff: CUTOFF_HOUR_, carryMinHours: CARRY_MIN_HOURS_, shiftStart: shiftStart_(base).toISOString(), extendTo: extendTo_(base).toISOString(), ref: ref ? ref.toISOString() : '', rec: Object.keys(later).filter(function (id) { return !!prior[id]; }), nextD: nextBatchId_('thaw'), nextP: nextBatchId_('prep'), shelf: shelf, active: active.map(function (b) { var o = pastView_(pubBatch_(b), b, ref, later, prior); if (ref && !prior[b.id]) { var lu0 = laterUse_(evs_, b.id, date); if (lu0 > 0) o.qty_remaining = round_((Number(o.qty_remaining) || 0) + lu0, 3); } o.deletable = isDeletable_(b, evs_, bcl_, all); var fr = []; try { fr = JSON.parse(b.from_batches || '[]') || []; } catch (e) { fr = []; } o.from = fr.map(function (x) { return { id: String(x.id), qty: Number(x.qty) || 0 }; }); return o; }), recent: recent, closed: closedForDate_(all, date) };
 }
 // у партии, по которой есть решения за более поздние дни, при исправлении прошлого дня показываем срок, каким он был в тот день (до последующих продлений)
 function pastView_(o, b, ref, later, prior) {
@@ -2284,16 +2292,17 @@ function planBatchClose_(date, list) {
   var ref = pastRef_(date), now = ref || new Date(), decisions = {}, later = ref ? laterClosed_(date) : {};
   var minMs = ref ? -Infinity : CARRY_MIN_HOURS_ * 3600000;   // в прошедшем дне (отчёт вернули на исправление) срок при переносе не проверяется вообще: заготовку, ушедшую на следующий день с истёкшим сроком, можно сохранить как была, и вес у неё править
   (Array.isArray(list) ? list : []).forEach(function (x) { decisions[str_(x && x.id, 30)] = x; });
-  var prior = latestClose_(date), plan = [];
+  var prior = latestClose_(date), plan = [], evsAll = ref ? rows_('events') : [];
   rows_('batches').forEach(function (bt) {
     var p = prior[bt.id] || null;
     if (bt.status !== 'active' && !p) return;
     if (!p && createdAfter_(bt, ref)) return;   // партия создана уже после той смены: к исправляемому дню не относится
     if (!p && !closeRequired_(bt, now)) return;   // свежая замороженная заготовка в ежедневном пересчёте не участвует
-    var rec = !!(p && ref && later[bt.id]);   // по партии есть решения за более поздние дни: исправляется только запись за этот день, сама партия (её остаток и срок) не меняется
+    var lu = (ref && !p) ? laterUse_(evsAll, bt.id, date) : 0;   // партию уже расходовали после этого дня (например, внесли задним числом): остаток на конец дня больше нынешнего
+    var rec = !!(p && ref && later[bt.id]) || lu > 0;   // по партии есть решения (или расход) за более поздние дни: исправляется только запись за этот день, сама партия (её остаток и срок) не меняется
     var rem = Number(bt.qty_remaining) || 0, sys;
-    if (rec) sys = Number(p.sys_remaining) || 0;
-    else if (!p) sys = rem;
+    if (rec && p) sys = Number(p.sys_remaining) || 0;
+    else if (!p) sys = rem + lu;
     else if (p.decision === 'carry' || p.decision === 'extend') sys = rem - Number(p.counted) + Number(p.sys_remaining);   // убираем только поправку прошлого решения
     else if (p.decision === 'spoil' && Number(p.kept_qty) > 0) sys = rem - Number(p.kept_qty) + Number(p.sys_remaining);   // списание + «хранится дальше»: убираем оставленную часть
     else sys = Number(p.sys_remaining);
